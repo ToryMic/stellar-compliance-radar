@@ -1,0 +1,63 @@
+version: '3.9'
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: stellar_radar_db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: radar
+      POSTGRES_PASSWORD: radar_dev_pass
+      POSTGRES_DB: stellar_radar
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U radar -d stellar_radar"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: stellar_radar_api
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://radar:radar_dev_pass@postgres:5432/stellar_radar
+      PORT: 3000
+      API_KEY: ${API_KEY:-dev-api-key-change-in-prod}
+      HORIZON_URL: ${HORIZON_URL:-https://horizon.stellar.org}
+      CORS_ORIGIN: http://localhost:5173
+      NODE_ENV: production
+      LOG_FORMAT: json
+    ports:
+      - "3000:3000"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:3000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  dashboard:
+    build:
+      context: ./src/dashboard
+      dockerfile: Dockerfile
+    container_name: stellar_radar_dashboard
+    restart: unless-stopped
+    depends_on:
+      - api
+    environment:
+      VITE_API_URL: http://localhost:3000
+      VITE_API_KEY: ${API_KEY:-dev-api-key-change-in-prod}
+      VITE_WS_URL: ws://localhost:3000
+    ports:
+      - "5173:80"
+
+volumes:
+  postgres_data:
